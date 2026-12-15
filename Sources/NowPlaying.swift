@@ -50,16 +50,20 @@ final class NowPlaying: ObservableObject {
 
     private func update(_ new: PlayerState?, for source: Player) {
         states[source] = new
+        choose(started: new?.isPlaying == true ? source : nil, updated: new == nil ? nil : source)
+    }
 
-        // Öncelik: az önce çalmaya başlayan > zaten çalan > en son gösterilen.
-        let chosen: Player?
-        if new?.isPlaying == true {
-            chosen = source
-        } else if let playing = Player.allCases.first(where: { states[$0]?.isPlaying == true }) {
-            chosen = playing
-        } else {
-            chosen = player.flatMap { states[$0] == nil ? nil : $0 } ?? (new == nil ? nil : source)
-        }
+    /// Kaynak ayarları değiştiğinde yeniden seçim yapar.
+    func sourcesChanged() { choose(started: nil, updated: nil) }
+
+    /// Öncelik: az önce çalmaya başlayan > şu an gösterilen ve çalan > başka çalan > en son gösterilen.
+    private func choose(started: Player?, updated: Player?) {
+        let available = Player.allCases.filter { states[$0] != nil && Preferences.shared.isEnabled($0) }
+        let playing = available.filter { states[$0]?.isPlaying == true }
+        let candidates = [started, player].compactMap { $0 }.filter(playing.contains)
+            + playing
+            + [player, updated].compactMap { $0 }.filter(available.contains)
+        let chosen = candidates.first
 
         let next = chosen.flatMap { states[$0] }
         let trackChanged = chosen != player || next?.track.id != state?.track.id
@@ -82,6 +86,19 @@ final class NowPlaying: ObservableObject {
                 tint = image?.vividColor ?? .white
             }
         }
+    }
+
+    /// Ayarlar penceresindeki önizleme için hiçbir uygulamaya bağlı olmayan örnek parça.
+    static func sample() -> NowPlaying {
+        let music = NowPlaying()
+        music.state = PlayerState(track: Track(id: "sample", title: "Gece Yolculuğu", artist: "Örnek Sanatçı", duration: 214),
+                                  isPlaying: true, position: 68, positionDate: Date())
+        music.artwork = NSImage(size: CGSize(width: 120, height: 120), flipped: false) { rect in
+            NSGradient(colors: [.systemIndigo, .systemPink, .systemOrange])?.draw(in: rect, angle: 60)
+            return true
+        }
+        music.tint = Color(red: 1, green: 0.48, blue: 0.45)
+        return music
     }
 
     // MARK: Kontroller

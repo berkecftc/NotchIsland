@@ -3,27 +3,33 @@ import SwiftUI
 struct IslandView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var music: NowPlaying
+    @ObservedObject var prefs: Preferences
 
-    private var metrics: IslandModel.Metrics { model.metrics }
+    private var metrics: IslandModel.Metrics { model.metrics(prefs) }
     private var isExpanded: Bool { model.phase == .expanded }
-    private var isHidden: Bool { model.phase == .hidden }
+    private var accent: Color { prefs.accentColor(artwork: music.tint) }
 
     var body: some View {
         island
             .frame(width: metrics.size.width, height: metrics.size.height)
+            .overlay { stroke }
             .clipShape(NotchShape(topRadius: metrics.topRadius, bottomRadius: metrics.bottomRadius))
             .contentShape(Rectangle())
+            .onTapGesture(perform: model.onTap)
             .contextMenu { IslandMenu() }
-            .shadow(color: .black.opacity(isExpanded ? 0.35 : 0), radius: 14, y: 6)
+            .shadow(color: .black.opacity(prefs.shadow && metrics.size.height > model.notch.height + 40 ? 0.35 : 0), radius: 14, y: 6)
+            .animation(Motion.hover, value: [prefs.extraWidth, prefs.extraHeight, prefs.expandedWidth])
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .environment(\.colorScheme, .dark)
     }
 
     private var island: some View {
         Color.black
+            .overlay { glow }
             .overlay(alignment: .top) { details }
             .overlay(alignment: .topLeading) { artwork }
-            .overlay(alignment: .topTrailing) { bars }
+            .overlay(alignment: .topTrailing) { accessory }
+            .overlay(alignment: .top) { airPods }
     }
 
     // Kapak ve çubuklar iki durumda da aynı görünümdür; kaybolup yeniden doğmak yerine
@@ -33,35 +39,108 @@ struct IslandView: View {
         let side: CGFloat = isExpanded ? 56 : 22
         let paused = isExpanded && !music.isPlaying
         return Artwork(image: music.artwork, side: side, cornerRadius: isExpanded ? 12 : 6)
-            .scaleEffect(isHidden ? 0.3 : paused ? 0.88 : 1)
-            .opacity(isHidden ? 0 : 1)
-            .blur(radius: isHidden ? 8 : 0)
+            .scaleEffect(!model.isShowingMusic ? 0.3 : paused ? 0.88 : 1)
+            .opacity(model.isShowingMusic ? 1 : 0)
+            .blur(radius: model.isShowingMusic ? 0 : 8)
             .offset(x: isExpanded ? 32 : 13,
                     y: isExpanded ? model.notch.height + 8 : (metrics.size.height - side) / 2)
             .animation(.spring(response: 0.4, dampingFraction: 0.7), value: music.isPlaying)
-            .onTapGesture { if isExpanded { music.openPlayer() } }
+            .onTapGesture { if isExpanded { music.openPlayer() } else { model.onTap() } }
     }
 
-    private var bars: some View {
-        BarsView(isPlaying: music.isPlaying && !isHidden, color: music.tint)
-            .scaleEffect(isHidden ? 0.3 : isExpanded ? 1.2 : 0.9)
-            .opacity(isHidden ? 0 : 1)
-            .offset(x: isExpanded ? -34 : -14,
-                    y: isExpanded ? model.notch.height + 28 : (metrics.size.height - BarsView.size.height) / 2)
-            .allowsHitTesting(false)
+    private var accessory: some View {
+        // Büyük hâlde süre zaten yazdığı için orada her zaman çubuklar görünür.
+        let showsBars = prefs.accessory == .bars || (isExpanded && prefs.accessory == .remaining)
+        return ZStack(alignment: .trailing) {
+            BarsView(isPlaying: music.isPlaying && model.isShowingMusic && showsBars, color: accent)
+                .scaleEffect(isExpanded ? 1.2 : 0.9)
+                .opacity(showsBars ? 1 : 0)
+            if prefs.accessory == .remaining {
+                RemainingTime(music: music, isActive: model.phase == .compact)
+                    .foregroundStyle(accent)
+                    .opacity(isExpanded ? 0 : 1)
+            }
+        }
+        .frame(height: BarsView.size.height)
+        .scaleEffect(model.isShowingMusic ? 1 : 0.3)
+        .opacity(model.isShowingMusic ? 1 : 0)
+        .offset(x: isExpanded ? -34 : -14,
+                y: isExpanded ? model.notch.height + 28 : (metrics.size.height - BarsView.size.height) / 2)
+        .allowsHitTesting(false)
     }
 
     private var details: some View {
-        Details(music: music, isActive: isExpanded)
+        Details(music: music, isActive: isExpanded, progressColor: prefs.tintProgress ? accent : .white)
             .padding(.horizontal, 32)
             .padding(.top, model.notch.height + 8)
-            .frame(width: max(IslandModel.expandedWidth, model.notch.width + 160))
+            .frame(width: model.expandedWidth(prefs))
             .fixedSize()
-            .scaleEffect(isExpanded ? 1 : 0.82, anchor: .top)
-            .blur(radius: isExpanded ? 0 : 12)
-            .opacity(isExpanded ? 1 : 0)
-            .animation(isExpanded ? Motion.contentIn : Motion.contentOut, value: isExpanded)
-            .allowsHitTesting(isExpanded)
+            .modifier(Reveal(isVisible: isExpanded))
+    }
+
+    private var airPods: some View {
+        ZStack(alignment: .top) {
+            if let device = model.airPods {
+                if prefs.airPodsStyle == .detailed {
+                    AirPodsDetailed(device: device, style: prefs.batteryStyle, isVisible: model.phase == .airPods)
+                        .padding(.horizontal, 30)
+                        .padding(.top, model.notch.height + 4)
+                        .frame(width: max(360, model.notch.width + 150))
+                } else {
+                    AirPodsCompact(device: device, style: prefs.batteryStyle)
+                        .padding(.horizontal, 13)
+                        .frame(width: model.notch.width + 84 + prefs.extraWidth, height: model.notch.height + prefs.extraHeight)
+                }
+            }
+        }
+        .fixedSize()
+        .modifier(Reveal(isVisible: model.phase == .airPods))
+    }
+
+    private var glow: some View {
+        LinearGradient(stops: [.init(color: .clear, location: 0.15), .init(color: music.tint.opacity(0.42), location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .opacity(prefs.artworkGlow && isExpanded ? 1 : 0)
+            .allowsHitTesting(false)
+    }
+
+    private var stroke: some View {
+        let battery = model.phase == .airPods && prefs.batteryStroke ? model.airPods?.buds : nil
+        let color = battery.map(BatteryGauge.color) ?? (prefs.strokeUsesArtwork ? music.tint : .white)
+        let opacity = model.phase == .hidden ? 0 : battery != nil ? 0.9 : prefs.stroke ? prefs.strokeOpacity : 0
+        // Dış yarısı kırpıldığı için görünen kalınlık 1,5 puandır.
+        return NotchShape(topRadius: metrics.topRadius, bottomRadius: metrics.bottomRadius, isOpen: true)
+            .stroke(color.opacity(opacity), lineWidth: 3)
+            .allowsHitTesting(false)
+    }
+}
+
+/// İçerik adanın içinden bulanıklıktan netleşerek çıkar, aynı yolla kaybolur.
+private struct Reveal: ViewModifier {
+    var isVisible: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(isVisible ? 1 : 0.82, anchor: .top)
+            .blur(radius: isVisible ? 0 : 12)
+            .opacity(isVisible ? 1 : 0)
+            .animation(isVisible ? Motion.contentIn : Motion.contentOut, value: isVisible)
+            .allowsHitTesting(isVisible)
+    }
+}
+
+private struct RemainingTime: View {
+    @ObservedObject var music: NowPlaying
+    var isActive: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.5, paused: !isActive || !music.isPlaying)) { context in
+            let left = Int(music.state.map { max(0, $0.track.duration - $0.position(at: max(context.date, $0.positionDate))) } ?? 0)
+            Text(String(format: "%d:%02d", left / 60, left % 60))
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 }
 
@@ -98,6 +177,7 @@ private struct Artwork: View {
 private struct Details: View {
     @ObservedObject var music: NowPlaying
     var isActive: Bool
+    var progressColor: Color
 
     var body: some View {
         VStack(spacing: 0) {
@@ -118,7 +198,7 @@ private struct Details: View {
             .padding(.leading, 56 + 12)
             .padding(.trailing, 36)
 
-            ProgressRow(music: music, isActive: isActive)
+            ProgressRow(music: music, isActive: isActive, color: progressColor)
                 .padding(.top, 9)
 
             HStack(spacing: 34) {
@@ -135,6 +215,7 @@ private struct Details: View {
 private struct ProgressRow: View {
     @ObservedObject var music: NowPlaying
     var isActive: Bool
+    var color: Color
     @State private var dragFraction: Double?
 
     var body: some View {
@@ -166,7 +247,7 @@ private struct ProgressRow: View {
             let height: CGFloat = dragFraction == nil ? 5 : 8
             Capsule().fill(.white.opacity(0.22))
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(.white.opacity(dragFraction == nil ? 0.75 : 1))
+                    Rectangle().fill(color.opacity(dragFraction == nil ? 0.8 : 1))
                         .frame(width: geo.size.width * min(max(fraction, 0), 1))
                 }
                 .clipShape(Capsule())

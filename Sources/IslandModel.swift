@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum IslandPhase { case hidden, compact, expanded }
+enum IslandPhase { case hidden, compact, expanded, airPods }
 
 @MainActor
 final class IslandModel: ObservableObject {
@@ -9,50 +9,67 @@ final class IslandModel: ObservableObject {
     @Published var isHovering = false
     @Published var notch = CGSize(width: 185, height: 32)
 
+    /// Son bağlanan AirPods. Kapanış animasyonu boyunca içerik kaybolmasın diye silinmez.
+    @Published var airPods: AirPods?
+    var onTap: () -> Void = {}
+
     struct Metrics {
         var size: CGSize
         var topRadius: CGFloat
         var bottomRadius: CGFloat
     }
 
-    static let wing: CGFloat = 42
-    static let expandedWidth: CGFloat = 388
+    var isShowingMusic: Bool { phase == .compact || phase == .expanded }
 
-    var metrics: Metrics {
+    func expandedWidth(_ prefs: Preferences) -> CGFloat { max(prefs.expandedWidth, notch.width + 160) }
+
+    func metrics(_ prefs: Preferences) -> Metrics {
+        let compact = CGSize(width: notch.width + 84 + prefs.extraWidth, height: notch.height + prefs.extraHeight)
         switch phase {
         case .hidden:
             // Fiziksel çentikle birebir aynı: görünmez.
-            Metrics(size: notch, topRadius: 0, bottomRadius: 9)
-        case .compact:
-            Metrics(size: CGSize(width: notch.width + Self.wing * 2 + (isHovering ? 10 : 0),
-                                 height: notch.height + (isHovering ? 4 : 0)),
-                    topRadius: 6, bottomRadius: isHovering ? 14 : 12)
+            return Metrics(size: notch, topRadius: 0, bottomRadius: 9)
+        case .airPods where prefs.airPodsStyle == .detailed:
+            return Metrics(size: CGSize(width: max(360, notch.width + 150), height: notch.height + 74),
+                           topRadius: 12, bottomRadius: 30)
+        case .compact, .airPods:
+            return Metrics(size: CGSize(width: compact.width + (isHovering ? 10 : 0), height: compact.height + (isHovering ? 4 : 0)),
+                           topRadius: 6, bottomRadius: isHovering ? 14 : 12)
         case .expanded:
-            Metrics(size: CGSize(width: max(Self.expandedWidth, notch.width + 160),
-                                 height: notch.height + 156),
-                    topRadius: 14, bottomRadius: 34)
+            return Metrics(size: CGSize(width: expandedWidth(prefs), height: notch.height + 156),
+                           topRadius: 14, bottomRadius: 34)
         }
     }
 }
 
 /// iPhone'daki hissi veren yaylar: açılırken hafif taşma, kapanırken daha tok.
+@MainActor
 enum Motion {
     static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    static var appear: Animation { reduced ? .easeOut(duration: 0.2) : .spring(response: 0.50, dampingFraction: 0.62) }
-    static var disappear: Animation { reduced ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.92) }
-    static var expand: Animation { reduced ? .easeOut(duration: 0.2) : .spring(response: 0.44, dampingFraction: 0.76) }
-    static var collapse: Animation { reduced ? .easeOut(duration: 0.2) : .spring(response: 0.40, dampingFraction: 0.84) }
-    static var hover: Animation { reduced ? .easeOut(duration: 0.1) : .spring(response: 0.28, dampingFraction: 0.65) }
+    static var appear: Animation { spring(0.50, 0.62) }
+    static var disappear: Animation { spring(0.42, 0.92) }
+    static var expand: Animation { spring(0.44, 0.76) }
+    static var collapse: Animation { spring(0.40, 0.84) }
+    static var hover: Animation { spring(0.28, 0.65) }
+    static var contentIn: Animation { .smooth(duration: 0.34 / speed).delay(0.07 / speed) }
+    static var contentOut: Animation { .smooth(duration: 0.16 / speed) }
 
-    static let contentIn = Animation.smooth(duration: 0.34).delay(0.07)
-    static let contentOut = Animation.smooth(duration: 0.16)
+    private static var speed: Double { Preferences.shared.motionSpeed }
+
+    private static func spring(_ response: Double, _ damping: Double) -> Animation {
+        if reduced { return .easeOut(duration: 0.2) }
+        let offset = Preferences.shared.motionStyle.dampingOffset
+        return .spring(response: response / speed, dampingFraction: min(max(damping + offset, 0.45), 1))
+    }
 }
 
 /// Üst köşeleri ekran kenarına içbükey akan, alt köşeleri yuvarlak çentik biçimi.
 struct NotchShape: Shape {
     var topRadius: CGFloat
     var bottomRadius: CGFloat
+    /// Kenar çizgisi için: ekranın kenarına denk gelen üst hat çizilmez.
+    var isOpen = false
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { .init(topRadius, bottomRadius) }
@@ -83,7 +100,7 @@ struct NotchShape: Shape {
         p.addCurve(to: CGPoint(x: rect.maxX, y: rect.minY),
                    control1: CGPoint(x: right, y: rect.minY + top * (1 - k)),
                    control2: CGPoint(x: rect.maxX - top * k, y: rect.minY))
-        p.closeSubpath()
+        if !isOpen { p.closeSubpath() }
         return p
     }
 }

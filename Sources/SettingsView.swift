@@ -1,0 +1,285 @@
+import SwiftUI
+
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case music, airPods, appearance, interaction, general
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .music: "Müzik"
+        case .airPods: "AirPods"
+        case .appearance: "Görünüm"
+        case .interaction: "Etkileşim"
+        case .general: "Genel"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .music: "music.note"
+        case .airPods: "airpodspro"
+        case .appearance: "paintbrush.fill"
+        case .interaction: "hand.tap.fill"
+        case .general: "gearshape.fill"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .music: .pink
+        case .airPods: .gray
+        case .appearance: .indigo
+        case .interaction: .orange
+        case .general: .gray
+        }
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject private var prefs = Preferences.shared
+    @State private var page: SettingsPage
+    @State private var confirmsReset = false
+    @State private var launchesAtLogin = LoginItem.isEnabled
+
+    init(page: SettingsPage = .music) { _page = State(initialValue: page) }
+
+    var body: some View {
+        NavigationSplitView {
+            List(SettingsPage.allCases, selection: Binding(get: { page }, set: { page = $0 ?? page })) { item in
+                Label {
+                    Text(item.title)
+                } icon: {
+                    Image(systemName: item.symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(item.color.gradient, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .tag(item)
+            }
+            .navigationSplitViewColumnWidth(190)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            VStack(spacing: 0) {
+                if page != .general {
+                    IslandPreview(prefs: prefs, page: page)
+                        .padding([.horizontal, .top], 20)
+                }
+                Form { content }
+                    .formStyle(.grouped)
+            }
+            .navigationTitle(page.title)
+        }
+        .frame(width: 760, height: 640)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            launchesAtLogin = LoginItem.isEnabled
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch page {
+        case .music: music
+        case .airPods: airPods
+        case .appearance: appearance
+        case .interaction: interaction
+        case .general: general
+        }
+    }
+
+    // MARK: Sayfalar
+
+    @ViewBuilder private var music: some View {
+        Section {
+            Toggle("Müzik çalarken göster", isOn: $prefs.musicEnabled)
+            Group {
+                Toggle("Spotify", isOn: $prefs.spotifyEnabled)
+                Toggle("Apple Music", isOn: $prefs.appleMusicEnabled)
+            }
+            .disabled(!prefs.musicEnabled)
+        }
+        Section("Duraklatınca") {
+            Toggle("Ada açık kalsın", isOn: $prefs.keepWhenPaused)
+            ValueSlider(title: "Kapanmadan önce bekle", value: $prefs.pauseDelay, range: 0.5...30, step: 0.5, unit: .seconds)
+                .disabled(prefs.keepWhenPaused)
+        }
+        Section("Oynatıcı") {
+            Picker("Küçük hâlde sağ taraf", selection: $prefs.accessory) {
+                ForEach(CompactAccessory.allCases) { Text($0.title).tag($0) }
+            }
+            Picker("Vurgu rengi", selection: $prefs.accent) {
+                ForEach(AccentSource.allCases) { Text($0.title).tag($0) }
+            }
+            if prefs.accent == .custom {
+                ColorPicker("Renk", selection: Binding(
+                    get: { Color(hex: prefs.customAccent) ?? .white },
+                    set: { prefs.customAccent = $0.hex ?? prefs.customAccent }
+                ), supportsOpacity: false)
+            }
+            Toggle("İlerleme çubuğu vurgu renginde olsun", isOn: $prefs.tintProgress)
+            Toggle("Arka planda kapak renginde ışıma", isOn: $prefs.artworkGlow)
+        }
+    }
+
+    @ViewBuilder private var airPods: some View {
+        Section {
+            Toggle("AirPods bağlanınca göster", isOn: $prefs.airPodsEnabled)
+        }
+        Section("Bildirim") {
+            Picker("Boyut", selection: $prefs.airPodsStyle) {
+                ForEach(AirPodsStyle.allCases) { Text($0.title).tag($0) }
+            }
+            Picker("Şarj göstergesi", selection: $prefs.batteryStyle) {
+                ForEach(BatteryStyle.allCases) { Text($0.title).tag($0) }
+            }
+            Toggle("Kenar çizgisi şarj renginde olsun", isOn: $prefs.batteryStroke)
+            ValueSlider(title: "Ekranda kalma süresi", value: $prefs.airPodsDuration, range: 2...10, step: 0.5, unit: .seconds)
+        }
+        .disabled(!prefs.airPodsEnabled)
+        Section {
+            LabeledContent("Örnek bir bağlantı bildirimi göster") {
+                Button("Çentikte Dene") { AppDelegate.shared.controller.airPodsConnected(.sample) }
+            }
+        }
+        .disabled(!prefs.airPodsEnabled)
+    }
+
+    @ViewBuilder private var appearance: some View {
+        Section("Boyut") {
+            ValueSlider(title: "Küçük hâlin genişliği", value: $prefs.extraWidth, range: 0...80, step: 2, unit: .extraPoints)
+            ValueSlider(title: "Küçük hâlin yüksekliği", value: $prefs.extraHeight, range: 0...12, step: 1, unit: .extraPoints)
+            ValueSlider(title: "Büyük hâlin genişliği", value: $prefs.expandedWidth, range: 360...500, step: 4, unit: .points)
+        }
+        Section("Kenar") {
+            Toggle("Kenar çizgisi", isOn: $prefs.stroke)
+            Group {
+                ValueSlider(title: "Belirginlik", value: $prefs.strokeOpacity, range: 0.1...1, step: 0.05, unit: .percent)
+                Toggle("Kapak renginde olsun", isOn: $prefs.strokeUsesArtwork)
+            }
+            .disabled(!prefs.stroke)
+            Toggle("Büyükken gölge", isOn: $prefs.shadow)
+        }
+        Section("Animasyon") {
+            Picker("Karakter", selection: $prefs.motionStyle) {
+                ForEach(MotionStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            ValueSlider(title: "Hız", value: $prefs.motionSpeed, range: 0.5...1.6, step: 0.1, unit: .times)
+        }
+    }
+
+    @ViewBuilder private var interaction: some View {
+        Section("Büyütme") {
+            Picker("Ada ne zaman büyüsün", selection: $prefs.expandTrigger) {
+                ForEach(ExpandTrigger.allCases) { Text($0.title).tag($0) }
+            }
+            ValueSlider(title: "Üzerinde bekleme süresi", value: $prefs.hoverDelay, range: 0...1, step: 0.02, unit: .seconds)
+                .disabled(prefs.expandTrigger == .click)
+        }
+        Section {
+            Toggle("Üzerine gelince dokunsal titreşim", isOn: $prefs.haptics)
+        }
+    }
+
+    @ViewBuilder private var general: some View {
+        Section {
+            Toggle("Girişte otomatik başlat", isOn: Binding(get: { launchesAtLogin }, set: { _ in
+                LoginItem.toggle()
+                launchesAtLogin = LoginItem.isEnabled
+            }))
+            Toggle("Menü çubuğunda simge göster", isOn: $prefs.menuBarIcon)
+            Toggle("Tam ekran uygulamalarda gizle", isOn: $prefs.hideInFullScreen)
+        }
+        Section {
+            LabeledContent("Bütün ayarları başlangıç hâline getir") {
+                Button("Sıfırla…", role: .destructive) { confirmsReset = true }
+            }
+            .confirmationDialog("Bütün ayarlar sıfırlansın mı?", isPresented: $confirmsReset) {
+                Button("Sıfırla", role: .destructive) { prefs.reset() }
+                Button("Vazgeç", role: .cancel) {}
+            }
+            LabeledContent("NotchIsland'ı kapat") {
+                Button("Çık") { NSApp.terminate(nil) }
+            }
+        }
+    }
+}
+
+// MARK: - Parçalar
+
+private struct ValueSlider: View {
+    enum Unit { case seconds, points, extraPoints, percent, times }
+
+    var title: String
+    @Binding var value: Double
+    var range: ClosedRange<Double>
+    var step: Double
+    var unit: Unit
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 10) {
+                // `step` verilseydi macOS kaydırıcının altına onlarca çentik çizerdi.
+                Slider(value: Binding(get: { value }, set: { value = ($0 / step).rounded() * step }), in: range)
+                    .labelsHidden()
+                    .frame(width: 170)
+                    .accessibilityLabel(title)
+                Text(text)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 58, alignment: .trailing)
+            }
+        }
+    }
+
+    private var text: String {
+        switch unit {
+        case .seconds: value.formatted(.number.precision(.fractionLength(step < 0.1 ? 2 : 1)).locale(Locale(identifier: "tr"))) + " sn"
+        case .points: "\(Int(value)) pt"
+        case .extraPoints: value == 0 ? "Normal" : "+\(Int(value)) pt"
+        case .percent: "%\(Int((value * 100).rounded()))"
+        case .times: value.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "tr"))) + "×"
+        }
+    }
+}
+
+/// Gerçek adanın aynısı; ayarlar değiştikçe burada canlı görünür.
+private struct IslandPreview: View {
+    @ObservedObject var prefs: Preferences
+    var page: SettingsPage
+
+    @StateObject private var model: IslandModel = {
+        let model = IslandModel()
+        model.airPods = .sample
+        return model
+    }()
+    @StateObject private var music = NowPlaying.sample()
+    @State private var isLarge = false
+
+    var body: some View {
+        IslandView(model: model, music: music, prefs: prefs)
+            .allowsHitTesting(false)
+            .frame(height: 216)
+            .background {
+                LinearGradient(colors: [Color(red: 0.36, green: 0.45, blue: 0.78), Color(red: 0.78, green: 0.56, blue: 0.68)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(alignment: .bottomTrailing) {
+                if page != .airPods {
+                    Button(isLarge ? "Küçült" : "Büyüt", systemImage: isLarge ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                        isLarge.toggle()
+                    }
+                    .labelStyle(.iconOnly)
+                    .help(isLarge ? "Küçük hâli göster" : "Büyük hâli göster")
+                    .padding(10)
+                }
+            }
+            .onAppear { model.phase = target }
+            .onChange(of: target) { old, new in
+                withAnimation(new == .expanded || new == .airPods ? Motion.expand : Motion.collapse) { model.phase = new }
+            }
+            // Animasyon ayarı değişince yeni hareketi hemen göster.
+            .onChange(of: prefs.motionStyle) { isLarge.toggle() }
+            .accessibilityHidden(true)
+    }
+
+    private var target: IslandPhase { page == .airPods ? .airPods : isLarge ? .expanded : .compact }
+}

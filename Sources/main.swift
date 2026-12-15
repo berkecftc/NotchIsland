@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Otomatik başlatma, kullanıcının LaunchAgents klasöründeki tek bir dosyadır.
@@ -41,36 +42,78 @@ enum LoginItem {
 /// Adaya sağ tıklayınca çıkan menü.
 struct IslandMenu: View {
     var body: some View {
+        Button("Ayarlar…") { AppDelegate.shared.showSettings() }
         Toggle("Girişte Otomatik Başlat", isOn: Binding(get: { LoginItem.isEnabled }, set: { _ in LoginItem.toggle() }))
         Divider()
         Button("NotchIsland'dan Çık") { NSApp.terminate(nil) }
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var controller: IslandController?
+    static let shared = AppDelegate()
+
+    let controller = IslandController()
+    private var settingsWindow: NSWindow?
+    private var statusItem: NSStatusItem?
+    private var subscription: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let controller = IslandController()
+        NSApp.mainMenu = makeMainMenu()
         controller.start()
-        self.controller = controller
+        updateStatusItem()
+        subscription = Preferences.shared.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.updateStatusItem() }
     }
 
-    /// Müzik çalmıyorken ada görünmez; uygulamayı yeniden açmak ayarlara ulaşmanın yoludur.
+    /// Müzik çalmıyorken ada görünmez; uygulamayı yeniden açmak ayarları getirir.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "NotchIsland çalışıyor"
-        alert.informativeText = "Spotify veya Apple Music çalmaya başladığında çentikte görünür."
-        alert.addButton(withTitle: "Tamam")
-        alert.addButton(withTitle: LoginItem.isEnabled ? "Girişte Başlatma" : "Girişte Başlat")
-        alert.addButton(withTitle: "Çık")
-        NSApp.activate()
-        switch alert.runModal() {
-        case .alertSecondButtonReturn: LoginItem.toggle()
-        case .alertThirdButtonReturn: NSApp.terminate(nil)
-        default: break
-        }
+        showSettings()
         return false
+    }
+
+    @objc func showSettings() {
+        if settingsWindow == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
+            window.title = "NotchIsland Ayarları"
+            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            window.setContentSize(CGSize(width: 760, height: 640))
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        NSApp.activate()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func updateStatusItem() {
+        guard Preferences.shared.menuBarIcon != (statusItem != nil) else { return }
+        if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+            return
+        }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "music.note", accessibilityDescription: "NotchIsland")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Ayarlar…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "NotchIsland'dan Çık", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        item.menu = menu
+        statusItem = item
+    }
+
+    /// Görünmez ama ayarlar penceresinde ⌘W ve ⌘Q'nun çalışmasını sağlar.
+    private func makeMainMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Pencereyi Kapat", action: #selector(NSWindow.performClose), keyEquivalent: "w")
+        menu.addItem(withTitle: "Çık", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        let root = NSMenu()
+        let item = NSMenuItem()
+        item.submenu = menu
+        root.addItem(item)
+        return root
     }
 }
 
@@ -81,7 +124,6 @@ if CommandLine.arguments.contains("--enable-login-item") {
     exit(LoginItem.isEnabled ? 0 : 1)
 }
 
-let delegate = AppDelegate()
-NSApplication.shared.delegate = delegate
+MainActor.assumeIsolated { NSApplication.shared.delegate = AppDelegate.shared }
 NSApplication.shared.setActivationPolicy(.accessory)
 NSApplication.shared.run()

@@ -7,18 +7,24 @@ import SwiftUI
 final class IslandController {
     private let music = NowPlaying()
     private let model = IslandModel()
+    private let prefs = Preferences.shared
+    private let airPodsMonitor = AirPodsMonitor()
     private let panel = IslandPanel()
     private var subscriptions: Set<AnyCancellable> = []
     private var monitors: [Any] = []
     private var exitTimer: Timer?
     private var expandTask: Task<Void, Never>?
     private var hideTask: Task<Void, Never>?
-
-    /// Parça geçişlerindeki kısa duraklamalarda ada kapanıp açılmasın.
-    private let pauseGrace: Duration = .seconds(1.5)
+    /// Bildirim başladığı andan bittiği ana kadar doludur.
+    private var airPodsTask: Task<Void, Never>?
+    /// Pencere açıldı ama büyüme henüz başlamadı.
+    private var isPresenting = false
+    /// Ada büyükken bağlanan AirPods; kullanıcının elinin altındaki düğmeler kaymasın diye bekletilir.
+    private var pendingAirPods: AirPods?
+    private var isFullScreen = false
 
     func start() {
-        let view = IslandHostingView(rootView: IslandView(model: model, music: music))
+        let view = IslandHostingView(rootView: IslandView(model: model, music: music, prefs: prefs))
         view.sizingOptions = []
         panel.contentView = view
 
@@ -33,8 +39,25 @@ final class IslandController {
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &subscriptions)
 
+        prefs.objectWillChange
+            .receive(on: RunLoop.main) // değişiklik yazıldıktan sonra
+            .sink { [weak self] _ in self?.music.sourcesChanged(); self?.refresh() }
+            .store(in: &subscriptions)
+
+        NSApp.publisher(for: \.currentSystemPresentationOptions)
+            .map { $0.contains(.fullScreen) }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.isFullScreen = $0; self?.refresh() }
+            .store(in: &subscriptions)
+
+        model.onTap = { [weak self] in self?.expand() }
+        airPodsMonitor.onConnect = { [weak self] in self?.airPodsConnected($0) }
+        airPodsMonitor.onBattery = { [weak self] in self?.updateAirPods($0) }
+
         placeOnNotch()
         music.start()
+        airPodsMonitor.start()
     }
 
     // MARK: Görünürlük
@@ -47,38 +70,47 @@ final class IslandController {
             model.notch = CGSize(width: right.minX - left.maxX, height: screen.safeAreaInsets.top)
         }
         // Yayın taşması ve gölge için adadan büyük, saydam bir pencere.
-        let size = CGSize(width: 520, height: 280)
+        let size = CGSize(width: 620, height: 290)
         panel.setFrame(CGRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
                               width: size.width, height: size.height), display: true)
     }
 
+    private var isAllowed: Bool { notchScreen != nil && !(prefs.hideInFullScreen && isFullScreen) }
+    private var canShowMusic: Bool { isAllowed && prefs.musicEnabled && music.state != nil }
+
     private func refresh() {
-        guard notchScreen != nil, music.state != nil else { return hide() }
+        guard isAllowed else { return hide() }
+        // AirPods bildirimi süresi dolunca kendisi karar verir (bkz. `finishAirPods`).
+        guard airPodsTask == nil else { return }
+        guard canShowMusic else { return hide() }
+
         if music.isPlaying {
             hideTask?.cancel()
             hideTask = nil
-            show()
-        } else if model.phase != .hidden, model.phase != .expanded {
-            hideAfterGrace()
+            if model.phase == .hidden, !isPresenting { present(.compact) }
+        } else if model.phase == .compact {
+            if prefs.keepWhenPaused { hideTask?.cancel() } else { hideAfterDelay() }
         }
     }
 
-    private func show() {
-        guard model.phase == .hidden else { return }
+    private func present(_ phase: IslandPhase) {
+        isPresenting = true
         panel.orderFrontRegardless()
         trackMouse()
         // Önce çentikle aynı boyda bir kare çizilsin, sonra oradan büyüsün.
         DispatchQueue.main.async { [self] in
-            guard model.phase == .hidden, music.isPlaying else { return }
-            withAnimation(Motion.appear) { model.phase = .compact }
+            guard isPresenting else { return } // bu arada `hide()` çağrılmış
+            isPresenting = false
+            withAnimation(Motion.appear) { model.phase = phase }
         }
     }
 
-    private func hideAfterGrace() {
+    /// Bekleme, parça geçişlerindeki kısa duraklamalarda adanın kapanıp açılmasını da önler.
+    private func hideAfterDelay() {
         hideTask?.cancel()
         hideTask = Task {
-            try? await Task.sleep(for: pauseGrace)
-            guard !Task.isCancelled, !music.isPlaying, model.phase != .expanded else { return }
+            try? await Task.sleep(for: .seconds(prefs.pauseDelay))
+            guard !Task.isCancelled, !music.isPlaying, !prefs.keepWhenPaused, model.phase == .compact else { return }
             hide()
         }
     }
@@ -86,18 +118,72 @@ final class IslandController {
     private func hide() {
         hideTask?.cancel()
         expandTask?.cancel()
+        airPodsTask?.cancel()
+        airPodsTask = nil
+        pendingAirPods = nil
         exitTimer?.invalidate()
         exitTimer = nil
         panel.ignoresMouseEvents = true
+        if isPresenting {
+            isPresenting = false
+            return removePanel()
+        }
         guard model.phase != .hidden else { return }
         withAnimation(Motion.disappear, completionCriteria: .removed) {
             model.isHovering = false
             model.phase = .hidden
         } completion: { [self] in
-            guard model.phase == .hidden else { return }
-            panel.orderOut(nil)
-            monitors.forEach(NSEvent.removeMonitor)
-            monitors = []
+            if model.phase == .hidden, !isPresenting { removePanel() }
+        }
+    }
+
+    private func removePanel() {
+        panel.orderOut(nil)
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+    }
+
+    // MARK: AirPods
+
+    /// Ayarlardaki "Çentikte Dene" düğmesi de bunu çağırır.
+    func airPodsConnected(_ device: AirPods) {
+        guard prefs.airPodsEnabled, isAllowed else { return }
+        guard model.phase != .expanded else {
+            pendingAirPods = device
+            return
+        }
+        // İmleç takibini bırak: bildirim sırasında ada imleçle büyümez.
+        stopHover()
+        hideTask?.cancel()
+        model.airPods = device
+        if model.phase == .hidden {
+            present(.airPods)
+        } else {
+            withAnimation(Motion.expand) {
+                model.isHovering = false
+                model.phase = .airPods
+            }
+        }
+        airPodsTask?.cancel()
+        airPodsTask = Task {
+            try? await Task.sleep(for: .seconds(prefs.airPodsDuration))
+            guard !Task.isCancelled else { return }
+            finishAirPods()
+        }
+    }
+
+    private func updateAirPods(_ device: AirPods) {
+        if pendingAirPods?.address == device.address { pendingAirPods = device }
+        guard model.airPods?.address == device.address else { return }
+        withAnimation(.smooth(duration: 0.5)) { model.airPods = device }
+    }
+
+    private func finishAirPods() {
+        airPodsTask = nil
+        if canShowMusic, music.isPlaying || prefs.keepWhenPaused {
+            withAnimation(Motion.collapse) { model.phase = .compact }
+        } else {
+            hide()
         }
     }
 
@@ -105,7 +191,7 @@ final class IslandController {
 
     private var isMouseInside: Bool {
         guard let screen = notchScreen else { return false }
-        let size = model.metrics.size
+        let size = model.metrics(prefs).size
         let slack: CGFloat = model.phase == .expanded ? 8 : 0
         // Üst kenarda imleç tam maxY değerine ulaşır; +1 onu da içeri alır.
         let rect = CGRect(x: screen.frame.midX - size.width / 2 - slack, y: screen.frame.maxY - size.height - slack,
@@ -124,22 +210,23 @@ final class IslandController {
     }
 
     private func mouseMoved() {
-        guard model.phase != .hidden, exitTimer == nil, isMouseInside else { return }
+        guard model.isShowingMusic, exitTimer == nil, isMouseInside else { return }
         mouseEntered()
     }
 
     private func mouseEntered() {
         panel.ignoresMouseEvents = false
         withAnimation(Motion.hover) { model.isHovering = true }
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        if prefs.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
 
         // Menü çubuğuna giderken üstünden geçmek adayı açmasın.
         expandTask?.cancel()
-        expandTask = Task {
-            try? await Task.sleep(for: .milliseconds(140))
-            guard !Task.isCancelled, model.phase == .compact else { return }
-            music.syncPosition()
-            withAnimation(Motion.expand) { model.phase = .expanded }
+        if prefs.expandTrigger == .hover {
+            expandTask = Task {
+                try? await Task.sleep(for: .seconds(prefs.hoverDelay))
+                guard !Task.isCancelled else { return }
+                expand()
+            }
         }
 
         // Yalnızca imleç içerideyken çalışır. Varsayılan kipte olduğu için sağ tık menüsü
@@ -152,16 +239,32 @@ final class IslandController {
         }
     }
 
-    private func mouseExited() {
+    private func expand() {
+        guard model.phase == .compact else { return }
+        expandTask?.cancel()
+        music.syncPosition()
+        withAnimation(Motion.expand) { model.phase = .expanded }
+    }
+
+    private func stopHover() {
         exitTimer?.invalidate()
         exitTimer = nil
         expandTask?.cancel()
         panel.ignoresMouseEvents = true
+    }
+
+    private func mouseExited() {
+        stopHover()
         withAnimation(Motion.collapse) {
             model.isHovering = false
             if model.phase == .expanded { model.phase = .compact }
         }
-        if !music.isPlaying { hideAfterGrace() }
+        if let device = pendingAirPods {
+            pendingAirPods = nil
+            airPodsConnected(device)
+        } else {
+            refresh()
+        }
     }
 }
 
