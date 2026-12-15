@@ -1,27 +1,99 @@
+<div align="center">
+
+<img src="docs/logo.png" width="160" alt="NotchIsland logosu">
+
 # NotchIsland
 
-MacBook çentiğini iPhone'daki Dynamic Island'a çeviren küçük bir macOS uygulaması. Yalnızca iki durumda görünür: **müzik çalarken** ve **AirPods bağlandığında**.
+**MacBook çentiğin için Dynamic Island.**<br>
+Müzik çalarken ve AirPods bağlandığında ortaya çıkar, işi bitince çentiğin içinde kaybolur.
+
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)
+![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-F05138?logo=swift&logoColor=white)
+![Bağımlılık yok](https://img.shields.io/badge/ba%C4%9F%C4%B1ml%C4%B1l%C4%B1k-yok-2EA44F)
+
+<img src="docs/music.gif" width="820" alt="Müzik başlayınca ada çentikten açılıyor, imleç üzerine gelince büyüyüp oynatma düğmelerini gösteriyor">
+
+</div>
+
+## Neden NotchIsland?
+
+Çentik uygulamalarının çoğu her şeyi bir arada göstermeye çalışır. NotchIsland yalnızca iki iş yapar ve onları iPhone'daki kadar akıcı yapar. Gösterecek bir şey olmadığında ekranda hiçbir iz bırakmaz.
 
 ## Özellikler
 
-- Spotify ve Apple Music desteği; kapak, şarkı bilgisi, ileri sarma ve oynatma düğmeleri
-- AirPods bağlanınca kulaklık ve kutu şarjını gösteren bildirim (Bluetooth izni istemez)
-- Yay (spring) tabanlı animasyonlar
-- Canlı önizlemeli ayarlar penceresi: boyut, renk, kenar çizgisi, animasyon karakteri ve hızı, büyütme hareketi, bekleme süreleri
+### 🎵 Müzik
 
-Ayarlara adaya sağ tıklayarak ya da uygulamayı yeniden açarak ulaşılır.
+- **Spotify** ve **Apple Music** çalmaya başladığı anda albüm kapağı ve hareketli ses çubukları
+- Üzerine gelince şarkı bilgisi, ileri sarılabilen ilerleme çubuğu ve oynatma düğmeleri
+- Rengini albüm kapağından alan vurgular
 
-## Derleme
+### 🎧 AirPods
 
-macOS 14 veya üzeri, çentikli bir MacBook ve Xcode gerekir.
+Kulaklığın bağlandığında modelini, kulaklık ve kutu şarjını gösterir. Bluetooth izni istemez.
+
+<div align="center">
+<img src="docs/airpods.gif" width="720" alt="AirPods Pro bağlanınca ada açılıp kulaklık ve kutu şarjını gösteriyor">
+</div>
+
+### 🎨 Özelleştirme
+
+Boyut, renk, kenar çizgisi, ışıma, animasyon karakteri ve hızı. Her değişiklik anında adaya yansır.
+
+<div align="center">
+<img src="docs/customize.gif" width="720" alt="Ayarlar değiştikçe adanın ışıması, kenar çizgisi, genişliği ve içeriği değişiyor">
+</div>
+
+## Ayarlar
+
+Adaya **sağ tıklayıp "Ayarlar…"** seçeneğini kullan ya da uygulamayı yeniden aç. Pencerenin üstündeki canlı önizleme, gerçek adanın aynısıdır.
+
+<table>
+  <tr>
+    <td><img src="docs/settings-music.png" alt="Müzik ayarları"></td>
+    <td><img src="docs/settings-airpods.png" alt="AirPods ayarları"></td>
+    <td><img src="docs/settings-appearance.png" alt="Görünüm ayarları"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Müzik</b></td>
+    <td align="center"><b>AirPods</b></td>
+    <td align="center"><b>Görünüm</b></td>
+  </tr>
+</table>
+
+| Sayfa | Seçenekler |
+| --- | --- |
+| **Müzik** | Kaynak seçimi, duraklatınca davranış, sağ tarafta ses çubukları veya kalan süre, vurgu rengi, arka plan ışıması |
+| **AirPods** | Küçük veya ayrıntılı görünüm, halka veya yüzde göstergesi, ekranda kalma süresi |
+| **Görünüm** | Genişlik ve yükseklik, kenar çizgisi, gölge, animasyon karakteri ve hızı |
+| **Etkileşim** | Üzerine gelince veya tıklayınca büyüme, bekleme süresi, dokunsal titreşim |
+| **Genel** | Girişte başlatma, menü çubuğu simgesi, tam ekranda gizleme, sıfırlama |
+
+## Kurulum
+
+**Gerekenler:** macOS 14 veya üzeri, çentikli bir MacBook ve Xcode.
 
 ```bash
+git clone https://github.com/berkecftc/NotchIsland.git
+cd NotchIsland
 ./build.sh
+mv NotchIsland.app /Applications/
+open /Applications/NotchIsland.app
 ```
 
-Oluşan `NotchIsland.app` dosyasını Uygulamalar klasörüne taşıyıp aç.
+İlk açılışta macOS, Spotify veya Apple Music'i kontrol etmek için izin ister. Oynatma düğmeleri ve ileri sarma bu izne bağlıdır.
 
-## Kod yapısı
+## Nasıl çalışır?
+
+| Konu | Yaklaşım |
+| --- | --- |
+| **Müzik algılama** | Oynatıcıların yayınladığı sistem bildirimleri dinlenir; arka planda sürekli sorgulama yapılmaz. |
+| **AirPods algılama** | Ses sistemine eklenen yeni aygıtlar izlenir; Bluetooth taraması yapılmaz. |
+| **Animasyon** | Boyut, köşe ve içerik aynı yay (spring) hareketine bağlıdır. "Hareketi azalt" ayarına uyar. |
+| **Performans** | Ses çubukları Core Animation'da yürür; ada küçükken işlemci kullanımı %0,1'in altındadır. |
+| **Gizlilik** | Hesap veya analitik yoktur. Tek ağ isteği, Spotify kapaklarını Spotify'dan indirmek içindir. |
+
+<details>
+<summary><b>Kod yapısı</b></summary>
 
 | Dosya | Görevi |
 | --- | --- |
@@ -31,5 +103,12 @@ Oluşan `NotchIsland.app` dosyasını Uygulamalar klasörüne taşıyıp aç.
 | `IslandModel.swift` | Durumlar, ölçüler, animasyon yayları ve çentik biçimi |
 | `IslandView.swift`, `AirPodsView.swift`, `BarsView.swift` | Görünüm |
 | `Preferences.swift`, `SettingsView.swift` | Tercihler ve ayarlar penceresi |
+| `scripts/make-icon.swift` | Uygulama simgesini çizer |
 
-Ayar fikirlerinde [DynamicNotch](https://github.com/jackson-storm/DynamicNotch) projesinden esinlenildi; kod bağımsız yazıldı.
+</details>
+
+## Teşekkür
+
+Ayar fikirlerinde [DynamicNotch](https://github.com/jackson-storm/DynamicNotch) projesinden esinlenildi; kod bağımsız olarak yazıldı.
+
+<sub>NotchIsland'ın Apple veya Spotify ile bir bağlantısı yoktur. AirPods, Apple Music, MacBook ve Dynamic Island, Apple Inc.'in ticari markalarıdır.</sub>
