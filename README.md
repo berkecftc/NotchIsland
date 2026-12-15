@@ -10,6 +10,7 @@ Müzik çalarken ve AirPods bağlandığında ortaya çıkar, işi bitince çent
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-F05138?logo=swift&logoColor=white)
 ![Bağımlılık yok](https://img.shields.io/badge/ba%C4%9F%C4%B1ml%C4%B1l%C4%B1k-yok-2EA44F)
+[![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-3B82F6)](LICENSE)
 
 <img src="docs/music.gif" width="820" alt="Müzik başlayınca ada çentikten açılıyor, imleç üzerine gelince büyüyüp oynatma düğmelerini gösteriyor">
 
@@ -107,8 +108,8 @@ open /Applications/NotchIsland.app
 
 </details>
 
-## Teşekkür
+## Lisans
 
-Ayar fikirlerinde [DynamicNotch](https://github.com/jackson-storm/DynamicNotch) projesinden esinlenildi; kod bağımsız olarak yazıldı.
+[MIT](LICENSE)
 
 <sub>NotchIsland'ın Apple veya Spotify ile bir bağlantısı yoktur. AirPods, Apple Music, MacBook ve Dynamic Island, Apple Inc.'in ticari markalarıdır.</sub>
