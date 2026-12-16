@@ -44,6 +44,12 @@ final class Preferences: ObservableObject {
     @Stored("batteryStroke") var batteryStroke = false
     @Stored("airPodsDuration") var airPodsDuration = 4.0
 
+    // Dosya rafı
+    @Stored("shelfEnabled") var shelfEnabled = true
+    @Stored("shelfIcon") var shelfIcon = true
+    @Stored("shelfAirDrop") var shelfAirDrop = true
+    @Stored("shelfRemoveAfterDrag") var shelfRemoveAfterDrag = true
+
     func isEnabled(_ player: Player) -> Bool {
         switch player {
         case .spotify: spotifyEnabled
@@ -63,7 +69,8 @@ final class Preferences: ObservableObject {
         guard let domain = Bundle.main.bundleIdentifier,
               let keys = UserDefaults.standard.persistentDomain(forName: domain)?.keys else { return }
         objectWillChange.send()
-        keys.forEach(UserDefaults.standard.removeObject)
+        // Raftaki dosyalar bir ayar değildir; sıfırlanınca kaybolmaz.
+        keys.filter { $0 != ShelfStore.storageKey }.forEach(UserDefaults.standard.removeObject)
     }
 }
 

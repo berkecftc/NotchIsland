@@ -1,6 +1,9 @@
 import SwiftUI
 
-enum IslandPhase { case hidden, compact, expanded, airPods }
+enum IslandPhase { case hidden, compact, expanded, airPods, shelfCompact, shelf }
+
+/// Sürüklenen dosyanın bırakılabileceği yerler.
+enum DropZone { case shelf, airDrop }
 
 @MainActor
 final class IslandModel: ObservableObject {
@@ -11,7 +14,10 @@ final class IslandModel: ObservableObject {
 
     /// Son bağlanan AirPods. Kapanış animasyonu boyunca içerik kaybolmasın diye silinmez.
     @Published var airPods: AirPods?
+    /// Şu an üzerine dosya getirilen kutu.
+    @Published var dropZone: DropZone?
     var onTap: () -> Void = {}
+    var onSwitch: (IslandPhase) -> Void = { _ in }
 
     struct Metrics {
         var size: CGSize
@@ -20,6 +26,14 @@ final class IslandModel: ObservableObject {
     }
 
     var isShowingMusic: Bool { phase == .compact || phase == .expanded }
+    /// İçinde düğmeler olan, kullanıcının etkileşimde bulunduğu büyük hâller.
+    var isOpen: Bool { phase == .expanded || phase == .shelf }
+
+    /// `x`: adanın ortasına göre yatay konum.
+    func zone(atOffset x: CGFloat, _ prefs: Preferences) -> DropZone {
+        let boundary = expandedWidth(prefs) / 2 - ShelfLayout.inset - ShelfLayout.airDropWidth - ShelfLayout.gap / 2
+        return prefs.shelfAirDrop && x > boundary ? .airDrop : .shelf
+    }
 
     func expandedWidth(_ prefs: Preferences) -> CGFloat { max(prefs.expandedWidth, notch.width + 160) }
 
@@ -32,11 +46,14 @@ final class IslandModel: ObservableObject {
         case .airPods where prefs.airPodsStyle == .detailed:
             return Metrics(size: CGSize(width: max(360, notch.width + 150), height: notch.height + 74),
                            topRadius: 12, bottomRadius: 30)
-        case .compact, .airPods:
+        case .compact, .airPods, .shelfCompact:
             return Metrics(size: CGSize(width: compact.width + (isHovering ? 10 : 0), height: compact.height + (isHovering ? 4 : 0)),
                            topRadius: 6, bottomRadius: isHovering ? 14 : 12)
         case .expanded:
             return Metrics(size: CGSize(width: expandedWidth(prefs), height: notch.height + 156),
+                           topRadius: 14, bottomRadius: 34)
+        case .shelf:
+            return Metrics(size: CGSize(width: expandedWidth(prefs), height: notch.height + ShelfLayout.height),
                            topRadius: 14, bottomRadius: 34)
         }
     }

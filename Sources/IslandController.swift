@@ -8,7 +8,9 @@ final class IslandController {
     private let music = NowPlaying()
     private let model = IslandModel()
     private let prefs = Preferences.shared
+    let shelf = ShelfStore()
     private let airPodsMonitor = AirPodsMonitor()
+    private let dragMonitor = FileDragMonitor()
     private let panel = IslandPanel()
     private var subscriptions: Set<AnyCancellable> = []
     private var monitors: [Any] = []
@@ -17,16 +19,21 @@ final class IslandController {
     private var hideTask: Task<Void, Never>?
     /// Bildirim başladığı andan bittiği ana kadar doludur.
     private var airPodsTask: Task<Void, Never>?
-    /// Pencere açıldı ama büyüme henüz başlamadı.
-    private var isPresenting = false
+    /// Pencere açıldı ama büyüme henüz başlamadı; başlayınca bu duruma geçilecek.
+    private var presenting: IslandPhase?
     /// Ada büyükken bağlanan AirPods; kullanıcının elinin altındaki düğmeler kaymasın diye bekletilir.
     private var pendingAirPods: AirPods?
     private var isFullScreen = false
 
     func start() {
-        let view = IslandHostingView(rootView: IslandView(model: model, music: music, prefs: prefs))
+        let view = IslandHostingView(rootView: IslandView(model: model, music: music, shelf: shelf, prefs: prefs))
         view.sizingOptions = []
-        panel.contentView = view
+        let container = DropContainerView()
+        container.addSubview(view)
+        view.autoresizingMask = [.width, .height]
+        container.onTarget = { [weak self] in self?.dropTargetChanged($0) ?? false }
+        container.onDrop = { [weak self] in self?.drop($0, at: $1) ?? false }
+        panel.contentView = container
 
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self] _ in self?.placeOnNotch(); self?.refresh() }
@@ -44,6 +51,18 @@ final class IslandController {
             .sink { [weak self] _ in self?.music.sourcesChanged(); self?.refresh() }
             .store(in: &subscriptions)
 
+        shelf.$items
+            .map(\.isEmpty)
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &subscriptions)
+
+        // Raftan dışarı sürüklenen dosya, çentiğe yeni bir dosya geliyormuş gibi algılanmasın.
+        NotificationCenter.default.publisher(for: FileDragView.didEndDragging)
+            .sink { [weak self] _ in self?.dragMonitor.sync() }
+            .store(in: &subscriptions)
+
         NSApp.publisher(for: \.currentSystemPresentationOptions)
             .map { $0.contains(.fullScreen) }
             .removeDuplicates()
@@ -52,6 +71,9 @@ final class IslandController {
             .store(in: &subscriptions)
 
         model.onTap = { [weak self] in self?.expand() }
+        model.onSwitch = { [weak self] in self?.open($0) }
+        dragMonitor.isNearNotch = { [weak self] in self?.isDragNearNotch ?? false }
+        dragMonitor.onMove = { [weak self] in self?.fileDragMoved() }
         airPodsMonitor.onConnect = { [weak self] in self?.airPodsConnected($0) }
         airPodsMonitor.onBattery = { [weak self] in self?.updateAirPods($0) }
 
@@ -78,29 +100,56 @@ final class IslandController {
     private var isAllowed: Bool { notchScreen != nil && !(prefs.hideInFullScreen && isFullScreen) }
     private var canShowMusic: Bool { isAllowed && prefs.musicEnabled && music.state != nil }
 
+    /// Gösterilecek müzik yokken adanın hâli.
+    private var idlePhase: IslandPhase {
+        isAllowed && prefs.shelfEnabled && prefs.shelfIcon && !shelf.items.isEmpty ? .shelfCompact : .hidden
+    }
+
     private func refresh() {
+        dragMonitor.isEnabled = prefs.shelfEnabled && isAllowed
         guard isAllowed else { return hide() }
         // AirPods bildirimi süresi dolunca kendisi karar verir (bkz. `finishAirPods`).
         guard airPodsTask == nil else { return }
-        guard canShowMusic else { return hide() }
+        let phase = presenting ?? model.phase
+        if phase == .shelf, prefs.shelfEnabled { return }
 
-        if music.isPlaying {
-            hideTask?.cancel()
-            hideTask = nil
-            if model.phase == .hidden, !isPresenting { present(.compact) }
-        } else if model.phase == .compact {
-            if prefs.keepWhenPaused { hideTask?.cancel() } else { hideAfterDelay() }
+        if canShowMusic {
+            if music.isPlaying {
+                hideTask?.cancel()
+                hideTask = nil
+                if phase != .compact, phase != .expanded { go(to: .compact) }
+                return
+            }
+            if phase == .expanded { return }
+            if phase == .compact {
+                if prefs.keepWhenPaused { hideTask?.cancel() } else { hideAfterDelay() }
+                return
+            }
+        }
+        if phase != idlePhase { go(to: idlePhase) }
+    }
+
+    /// Bütün durum geçişleri buradan yapılır.
+    private func go(to phase: IslandPhase) {
+        guard phase != .hidden else { return hide() }
+        guard model.phase != .hidden else { return present(phase) }
+        let grows = phase == .expanded || phase == .shelf || phase == .airPods
+        withAnimation(grows ? Motion.expand : Motion.collapse) {
+            if phase == .airPods || !grows { model.isHovering = false }
+            model.phase = phase
         }
     }
 
     private func present(_ phase: IslandPhase) {
-        isPresenting = true
+        let isStarted = presenting != nil
+        presenting = phase
+        guard !isStarted else { return }
         panel.orderFrontRegardless()
         trackMouse()
         // Önce çentikle aynı boyda bir kare çizilsin, sonra oradan büyüsün.
         DispatchQueue.main.async { [self] in
-            guard isPresenting else { return } // bu arada `hide()` çağrılmış
-            isPresenting = false
+            guard let phase = presenting else { return } // bu arada `hide()` çağrılmış
+            presenting = nil
             withAnimation(Motion.appear) { model.phase = phase }
         }
     }
@@ -111,7 +160,7 @@ final class IslandController {
         hideTask = Task {
             try? await Task.sleep(for: .seconds(prefs.pauseDelay))
             guard !Task.isCancelled, !music.isPlaying, !prefs.keepWhenPaused, model.phase == .compact else { return }
-            hide()
+            go(to: idlePhase)
         }
     }
 
@@ -124,8 +173,8 @@ final class IslandController {
         exitTimer?.invalidate()
         exitTimer = nil
         panel.ignoresMouseEvents = true
-        if isPresenting {
-            isPresenting = false
+        if presenting != nil {
+            presenting = nil
             return removePanel()
         }
         guard model.phase != .hidden else { return }
@@ -133,7 +182,7 @@ final class IslandController {
             model.isHovering = false
             model.phase = .hidden
         } completion: { [self] in
-            if model.phase == .hidden, !isPresenting { removePanel() }
+            if model.phase == .hidden, presenting == nil { removePanel() }
         }
     }
 
@@ -148,7 +197,7 @@ final class IslandController {
     /// Ayarlardaki "Çentikte Dene" düğmesi de bunu çağırır.
     func airPodsConnected(_ device: AirPods) {
         guard prefs.airPodsEnabled, isAllowed else { return }
-        guard model.phase != .expanded else {
+        guard !model.isOpen, presenting != .shelf else {
             pendingAirPods = device
             return
         }
@@ -156,14 +205,7 @@ final class IslandController {
         stopHover()
         hideTask?.cancel()
         model.airPods = device
-        if model.phase == .hidden {
-            present(.airPods)
-        } else {
-            withAnimation(Motion.expand) {
-                model.isHovering = false
-                model.phase = .airPods
-            }
-        }
+        go(to: .airPods)
         airPodsTask?.cancel()
         airPodsTask = Task {
             try? await Task.sleep(for: .seconds(prefs.airPodsDuration))
@@ -180,11 +222,52 @@ final class IslandController {
 
     private func finishAirPods() {
         airPodsTask = nil
-        if canShowMusic, music.isPlaying || prefs.keepWhenPaused {
-            withAnimation(Motion.collapse) { model.phase = .compact }
-        } else {
-            hide()
+        go(to: canShowMusic && (music.isPlaying || prefs.keepWhenPaused) ? .compact : idlePhase)
+    }
+
+    // MARK: Dosya sürükleme
+
+    /// Kapalıyken çentiğin çevresi, açıkken adanın tamamı.
+    private var isDragNearNotch: Bool {
+        guard let screen = notchScreen else { return false }
+        let isShelf = model.phase == .shelf || presenting == .shelf
+        let size = isShelf ? CGSize(width: model.expandedWidth(prefs) + 40, height: model.notch.height + ShelfLayout.height + 20)
+                           : CGSize(width: model.notch.width + 160, height: model.notch.height + 36)
+        return CGRect(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height,
+                      width: size.width, height: size.height + 1).contains(NSEvent.mouseLocation)
+    }
+
+    private func fileDragMoved() {
+        let isShelf = model.phase == .shelf || presenting == .shelf
+        if isDragNearNotch, !isShelf {
+            if prefs.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            open(.shelf)
+        } else if !isDragNearNotch, isShelf {
+            mouseExited()
         }
+    }
+
+    /// `false` dönerse dosya kabul edilmez.
+    private func dropTargetChanged(_ target: DropTarget?) -> Bool {
+        let zone = target.map { model.zone(atOffset: $0.offset, prefs) }
+        // Raftaki dosya yine rafa bırakılamaz ama AirDrop'a bırakılabilir.
+        let accepted = model.phase == .shelf && !(target?.isFromShelf == true && zone == .shelf)
+        let new = accepted ? zone : nil
+        if model.dropZone != new { model.dropZone = new }
+        return new != nil
+    }
+
+    private func drop(_ urls: [URL], at target: DropTarget) -> Bool {
+        defer { model.dropZone = nil }
+        guard !urls.isEmpty, dropTargetChanged(target) else { return false }
+        switch model.zone(atOffset: target.offset, prefs) {
+        case .shelf:
+            shelf.add(urls)
+        case .airDrop:
+            // Dosyanın geldiği uygulama, sürükleme bitene kadar bekler; pencereyi sonra aç.
+            DispatchQueue.main.async { AirDrop.shared.send(urls) }
+        }
+        return true
     }
 
     // MARK: İmleç
@@ -192,7 +275,7 @@ final class IslandController {
     private var isMouseInside: Bool {
         guard let screen = notchScreen else { return false }
         let size = model.metrics(prefs).size
-        let slack: CGFloat = model.phase == .expanded ? 8 : 0
+        let slack: CGFloat = model.isOpen ? 8 : 0
         // Üst kenarda imleç tam maxY değerine ulaşır; +1 onu da içeri alır.
         let rect = CGRect(x: screen.frame.midX - size.width / 2 - slack, y: screen.frame.maxY - size.height - slack,
                           width: size.width + slack * 2, height: size.height + slack + 1)
@@ -210,7 +293,7 @@ final class IslandController {
     }
 
     private func mouseMoved() {
-        guard model.isShowingMusic, exitTimer == nil, isMouseInside else { return }
+        guard model.isShowingMusic || model.phase == .shelfCompact, exitTimer == nil, isMouseInside else { return }
         mouseEntered()
     }
 
@@ -229,8 +312,13 @@ final class IslandController {
             }
         }
 
+        startExitTimer()
+    }
+
+    private func startExitTimer() {
         // Yalnızca imleç içerideyken çalışır. Varsayılan kipte olduğu için sağ tık menüsü
         // açıkken ateşlenmez ve ada menünün altından kapanmaz.
+        exitTimer?.invalidate()
         exitTimer = Timer.scheduledTimer(withTimeInterval: 1 / 20, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.isMouseInside, NSEvent.pressedMouseButtons == 0 else { return }
@@ -240,10 +328,24 @@ final class IslandController {
     }
 
     private func expand() {
-        guard model.phase == .compact else { return }
+        switch model.phase {
+        case .compact: open(.expanded)
+        case .shelfCompact: open(.shelf)
+        default: break
+        }
+    }
+
+    /// Büyük hâllerden birini açar ve imleç ayrılana kadar açık tutar.
+    private func open(_ phase: IslandPhase) {
         expandTask?.cancel()
-        music.syncPosition()
-        withAnimation(Motion.expand) { model.phase = .expanded }
+        hideTask?.cancel()
+        airPodsTask?.cancel()
+        airPodsTask = nil
+        if phase == .expanded { music.syncPosition() }
+        if phase == .shelf { shelf.revalidate() }
+        panel.ignoresMouseEvents = false
+        go(to: phase)
+        startExitTimer()
     }
 
     private func stopHover() {
@@ -254,17 +356,55 @@ final class IslandController {
     }
 
     private func mouseExited() {
+        let wasOpen = model.isOpen || presenting == .shelf
+        // Büyük müzik görünümü, müzik duraklamış olsa da önce küçülür; gizlenmeye `refresh` karar verir.
+        let keepsMusic = canShowMusic && (music.isPlaying || prefs.keepWhenPaused || model.phase == .expanded)
+        let device = pendingAirPods
         stopHover()
-        withAnimation(Motion.collapse) {
-            model.isHovering = false
-            if model.phase == .expanded { model.phase = .compact }
-        }
-        if let device = pendingAirPods {
-            pendingAirPods = nil
-            airPodsConnected(device)
+        model.dropZone = nil
+        if wasOpen {
+            go(to: keepsMusic ? .compact : idlePhase)
         } else {
-            refresh()
+            withAnimation(Motion.collapse) { model.isHovering = false }
         }
+        pendingAirPods = nil
+        if let device { airPodsConnected(device) } else { refresh() }
+    }
+}
+
+struct DropTarget {
+    /// Adanın ortasına göre yatay konum.
+    var offset: CGFloat
+    var isFromShelf: Bool
+}
+
+/// Adaya bırakılan dosyaları karşılar.
+final class DropContainerView: NSView {
+    var onTarget: (DropTarget?) -> Bool = { _ in false }
+    var onDrop: ([URL], DropTarget) -> Bool = { _, _ in false }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func target(_ info: any NSDraggingInfo) -> DropTarget {
+        DropTarget(offset: convert(info.draggingLocation, from: nil).x - bounds.midX, isFromShelf: info.draggingSource is FileDragView)
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard onTarget(target(sender)) else { return [] }
+        // Kaynağın izin verdiği bir işlem seçilmeli; dosyanın aslına hiçbir durumda dokunulmaz.
+        let allowed = sender.draggingSourceOperationMask
+        return allowed.contains(.copy) ? .copy : allowed.contains(.generic) ? .generic : allowed.intersection(.link)
+    }
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) { _ = onTarget(nil) }
+    override func draggingEnded(_ sender: any NSDraggingInfo) { _ = onTarget(nil) }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        return onDrop(urls ?? [], target(sender))
     }
 }
 

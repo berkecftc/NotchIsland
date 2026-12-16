@@ -5,7 +5,7 @@
 # NotchIsland
 
 **MacBook çentiğin için Dynamic Island.**<br>
-Müzik çalarken ve AirPods bağlandığında ortaya çıkar, işi bitince çentiğin içinde kaybolur.
+Müzik çalarken, AirPods bağlanınca ve dosya sürüklerken ortaya çıkar, işi bitince çentiğin içinde kaybolur.
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-F05138?logo=swift&logoColor=white)
@@ -18,7 +18,7 @@ Müzik çalarken ve AirPods bağlandığında ortaya çıkar, işi bitince çent
 
 ## Neden NotchIsland?
 
-Çentik uygulamalarının çoğu her şeyi bir arada göstermeye çalışır. NotchIsland yalnızca iki iş yapar ve onları iPhone'daki kadar akıcı yapar. Gösterecek bir şey olmadığında ekranda hiçbir iz bırakmaz.
+Çentik uygulamalarının çoğu her şeyi bir arada göstermeye çalışır. NotchIsland yalnızca üç iş yapar ve onları iPhone'daki kadar akıcı yapar. Gösterecek bir şey olmadığında ekranda hiçbir iz bırakmaz.
 
 ## Özellikler
 
@@ -34,6 +34,17 @@ Kulaklığın bağlandığında modelini, kulaklık ve kutu şarjını gösterir
 
 <div align="center">
 <img src="docs/airpods.gif" width="720" alt="AirPods Pro bağlanınca ada açılıp kulaklık ve kutu şarjını gösteriyor">
+</div>
+
+### 📂 Dosya rafı ve AirDrop
+
+- Dosyayı çentiğe yaklaştır, ada açılsın; bırak, rafta beklesin
+- Raftan istediğin yere tek tek ya da hepsini birden sürükle
+- AirDrop kutusuna bırakarak doğrudan gönder
+- Raf dosyaların yalnızca yerini tutar; asılları kopyalanmaz, taşınmaz, silinmez
+
+<div align="center">
+<img src="docs/shelf.gif" width="720" alt="Dosyalar çentiğe sürüklenip rafa bırakılıyor, ardından AirDrop kutusu vurgulanıyor">
 </div>
 
 ### 🎨 Özelleştirme
@@ -52,11 +63,17 @@ Adaya **sağ tıklayıp "Ayarlar…"** seçeneğini kullan ya da uygulamayı yen
   <tr>
     <td><img src="docs/settings-music.png" alt="Müzik ayarları"></td>
     <td><img src="docs/settings-airpods.png" alt="AirPods ayarları"></td>
-    <td><img src="docs/settings-appearance.png" alt="Görünüm ayarları"></td>
   </tr>
   <tr>
     <td align="center"><b>Müzik</b></td>
     <td align="center"><b>AirPods</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/settings-shelf.png" alt="Dosya rafı ayarları"></td>
+    <td><img src="docs/settings-appearance.png" alt="Görünüm ayarları"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Dosya Rafı</b></td>
     <td align="center"><b>Görünüm</b></td>
   </tr>
 </table>
@@ -65,6 +82,7 @@ Adaya **sağ tıklayıp "Ayarlar…"** seçeneğini kullan ya da uygulamayı yen
 | --- | --- |
 | **Müzik** | Kaynak seçimi, duraklatınca davranış, sağ tarafta ses çubukları veya kalan süre, vurgu rengi, arka plan ışıması |
 | **AirPods** | Küçük veya ayrıntılı görünüm, halka veya yüzde göstergesi, ekranda kalma süresi |
+| **Dosya Rafı** | AirDrop kutusu, dışarı sürüklenen dosyanın raftan kalkması, küçük raf simgesi |
 | **Görünüm** | Genişlik ve yükseklik, kenar çizgisi, gölge, animasyon karakteri ve hızı |
 | **Etkileşim** | Üzerine gelince veya tıklayınca büyüme, bekleme süresi, dokunsal titreşim |
 | **Genel** | Girişte başlatma, menü çubuğu simgesi, tam ekranda gizleme, sıfırlama |
@@ -89,6 +107,7 @@ open /Applications/NotchIsland.app
 | --- | --- |
 | **Müzik algılama** | Oynatıcıların yayınladığı sistem bildirimleri dinlenir; arka planda sürekli sorgulama yapılmaz. |
 | **AirPods algılama** | Ses sistemine eklenen yeni aygıtlar izlenir; Bluetooth taraması yapılmaz. |
+| **Dosya algılama** | Sürükleme panosu yalnızca imleç çentiğe yakınken okunur; ek izin gerekmez. |
 | **Animasyon** | Boyut, köşe ve içerik aynı yay (spring) hareketine bağlıdır. "Hareketi azalt" ayarına uyar. |
 | **Performans** | Ses çubukları Core Animation'da yürür; ada küçükken işlemci kullanımı %0,1'in altındadır. |
 | **Gizlilik** | Hesap veya analitik yoktur. Tek ağ isteği, Spotify kapaklarını Spotify'dan indirmek içindir. |
@@ -100,6 +119,7 @@ open /Applications/NotchIsland.app
 | --- | --- |
 | `Players.swift`, `NowPlaying.swift` | Ne çaldığını izler, oynatıcıyı kontrol eder |
 | `AirPods.swift` | AirPods bağlantısını ve şarjını algılar |
+| `Shelf.swift`, `ShelfView.swift` | Dosya rafı, AirDrop ve sürükleme algılama |
 | `IslandController.swift` | Adanın ne zaman görüneceğine karar verir, pencereyi ve imleci yönetir |
 | `IslandModel.swift` | Durumlar, ölçüler, animasyon yayları ve çentik biçimi |
 | `IslandView.swift`, `AirPodsView.swift`, `BarsView.swift` | Görünüm |

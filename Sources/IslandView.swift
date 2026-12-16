@@ -3,6 +3,7 @@ import SwiftUI
 struct IslandView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var music: NowPlaying
+    @ObservedObject var shelf: ShelfStore
     @ObservedObject var prefs: Preferences
 
     private var metrics: IslandModel.Metrics { model.metrics(prefs) }
@@ -30,6 +31,9 @@ struct IslandView: View {
             .overlay(alignment: .topLeading) { artwork }
             .overlay(alignment: .topTrailing) { accessory }
             .overlay(alignment: .top) { airPods }
+            .overlay(alignment: .top) { shelfButton }
+            .overlay(alignment: .top) { shelfCompact }
+            .overlay(alignment: .top) { shelfView }
     }
 
     // Kapak ve çubuklar iki durumda da aynı görünümdür; kaybolup yeniden doğmak yerine
@@ -95,6 +99,35 @@ struct IslandView: View {
         }
         .fixedSize()
         .modifier(Reveal(isVisible: model.phase == .airPods))
+    }
+
+    private var shelfView: some View {
+        ShelfView(shelf: shelf, model: model, prefs: prefs, showsMusicButton: prefs.musicEnabled && music.state != nil)
+            .frame(width: model.expandedWidth(prefs))
+            .fixedSize()
+            .modifier(Reveal(isVisible: model.phase == .shelf))
+    }
+
+    private var shelfCompact: some View {
+        ShelfCompact(count: shelf.items.count)
+            .padding(.horizontal, 13)
+            .frame(width: model.notch.width + 84 + prefs.extraWidth, height: model.notch.height + prefs.extraHeight)
+            .fixedSize()
+            .modifier(Reveal(isVisible: model.phase == .shelfCompact))
+    }
+
+    /// Büyük müzik görünümünde, çentiğin sağındaki boşlukta durur.
+    private var shelfButton: some View {
+        HStack {
+            Spacer()
+            if prefs.shelfEnabled, !shelf.items.isEmpty {
+                HeaderButton(symbol: "tray.full.fill", label: "Dosya rafını aç", count: shelf.items.count) { model.onSwitch(.shelf) }
+            }
+        }
+        .padding(.horizontal, ShelfLayout.inset)
+        .frame(width: model.expandedWidth(prefs), height: model.notch.height)
+        .fixedSize()
+        .modifier(Reveal(isVisible: isExpanded))
     }
 
     private var glow: some View {

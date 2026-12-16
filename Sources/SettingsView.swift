@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case music, airPods, appearance, interaction, general
+    case music, airPods, shelf, appearance, interaction, general
     var id: Self { self }
 
     var title: String {
         switch self {
         case .music: "Müzik"
         case .airPods: "AirPods"
+        case .shelf: "Dosya Rafı"
         case .appearance: "Görünüm"
         case .interaction: "Etkileşim"
         case .general: "Genel"
@@ -17,6 +18,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .music: "music.note"
         case .airPods: "airpodspro"
+        case .shelf: "tray.full.fill"
         case .appearance: "paintbrush.fill"
         case .interaction: "hand.tap.fill"
         case .general: "gearshape.fill"
@@ -26,6 +28,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .music: .pink
         case .airPods: .gray
+        case .shelf: .blue
         case .appearance: .indigo
         case .interaction: .orange
         case .general: .gray
@@ -78,6 +81,7 @@ struct SettingsView: View {
         switch page {
         case .music: music
         case .airPods: airPods
+        case .shelf: shelf
         case .appearance: appearance
         case .interaction: interaction
         case .general: general
@@ -139,6 +143,20 @@ struct SettingsView: View {
             }
         }
         .disabled(!prefs.airPodsEnabled)
+    }
+
+    @ViewBuilder private var shelf: some View {
+        Section {
+            Toggle("Dosyaları çentiğe bırakabileyim", isOn: $prefs.shelfEnabled)
+        }
+        Section {
+            Toggle("AirDrop kutusunu göster", isOn: $prefs.shelfAirDrop)
+            Toggle("Dışarı sürüklediğim dosya raftan kalksın", isOn: $prefs.shelfRemoveAfterDrag)
+            Toggle("Rafta dosya varken küçük simge göster", isOn: $prefs.shelfIcon)
+        } footer: {
+            Text("Simge kapalıyken rafa, büyük müzik görünümünden ya da çentiğe yeni bir dosya sürükleyerek ulaşırsın. Raf dosyaların yalnızca yerini tutar, asıllarına dokunmaz.")
+        }
+        .disabled(!prefs.shelfEnabled)
     }
 
     @ViewBuilder private var appearance: some View {
@@ -251,10 +269,12 @@ private struct IslandPreview: View {
         return model
     }()
     @StateObject private var music = NowPlaying.sample()
+    @StateObject private var shelf = ShelfStore.sample()
+    @StateObject private var emptyShelf = ShelfStore(isPersistent: false)
     @State private var isLarge = false
 
     var body: some View {
-        IslandView(model: model, music: music, prefs: prefs)
+        IslandView(model: model, music: music, shelf: page == .shelf ? shelf : emptyShelf, prefs: prefs)
             .allowsHitTesting(false)
             .frame(height: 216)
             .background {
@@ -263,7 +283,7 @@ private struct IslandPreview: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(alignment: .bottomTrailing) {
-                if page != .airPods {
+                if page != .airPods, page != .shelf {
                     Button(isLarge ? "Küçült" : "Büyüt", systemImage: isLarge ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
                         isLarge.toggle()
                     }
@@ -274,12 +294,18 @@ private struct IslandPreview: View {
             }
             .onAppear { model.phase = target }
             .onChange(of: target) { old, new in
-                withAnimation(new == .expanded || new == .airPods ? Motion.expand : Motion.collapse) { model.phase = new }
+                withAnimation(new != .compact ? Motion.expand : Motion.collapse) { model.phase = new }
             }
             // Animasyon ayarı değişince yeni hareketi hemen göster.
             .onChange(of: prefs.motionStyle) { isLarge.toggle() }
             .accessibilityHidden(true)
     }
 
-    private var target: IslandPhase { page == .airPods ? .airPods : isLarge ? .expanded : .compact }
+    private var target: IslandPhase {
+        switch page {
+        case .airPods: .airPods
+        case .shelf: .shelf
+        default: isLarge ? .expanded : .compact
+        }
+    }
 }
