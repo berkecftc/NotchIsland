@@ -24,6 +24,7 @@ final class IslandController {
     /// Ada büyükken bağlanan AirPods; kullanıcının elinin altındaki düğmeler kaymasın diye bekletilir.
     private var pendingAirPods: AirPods?
     private var isFullScreen = false
+    private var airDropBatch: (waiting: Set<UUID>, urls: [URL]) = ([], [])
 
     func start() {
         let view = IslandHostingView(rootView: IslandView(model: model, music: music, shelf: shelf, prefs: prefs))
@@ -51,8 +52,8 @@ final class IslandController {
             .sink { [weak self] _ in self?.music.sourcesChanged(); self?.refresh() }
             .store(in: &subscriptions)
 
-        shelf.$items
-            .map(\.isEmpty)
+        shelf.$items.combineLatest(shelf.$pending)
+            .map { $0.isEmpty && $1.isEmpty }
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refresh() }
@@ -102,7 +103,7 @@ final class IslandController {
 
     /// Gösterilecek müzik yokken adanın hâli.
     private var idlePhase: IslandPhase {
-        isAllowed && prefs.shelfEnabled && prefs.shelfIcon && !shelf.items.isEmpty ? .shelfCompact : .hidden
+        isAllowed && prefs.shelfEnabled && prefs.shelfIcon && !(shelf.items.isEmpty && shelf.pending.isEmpty) ? .shelfCompact : .hidden
     }
 
     private func refresh() {
@@ -257,17 +258,40 @@ final class IslandController {
         return new != nil
     }
 
-    private func drop(_ urls: [URL], at target: DropTarget) -> Bool {
+    private func drop(_ pasteboard: NSPasteboard, at target: DropTarget) -> Bool {
         defer { model.dropZone = nil }
-        guard !urls.isEmpty, dropTargetChanged(target) else { return false }
-        switch model.zone(atOffset: target.offset, prefs) {
+        guard dropTargetChanged(target) else { return false }
+        let zone = model.zone(atOffset: target.offset, prefs)
+        let (urls, pending) = DropImporter.receive(pasteboard) { [weak self] delivery, url in
+            self?.arrived(delivery, url, at: zone)
+        }
+        guard !urls.isEmpty || !pending.isEmpty else { return false }
+        shelf.expect(pending)
+        switch zone {
         case .shelf:
-            shelf.add(urls)
+            if !urls.isEmpty { shelf.add(urls) }
         case .airDrop:
-            // Dosyanın geldiği uygulama, sürükleme bitene kadar bekler; pencereyi sonra aç.
-            DispatchQueue.main.async { AirDrop.shared.send(urls) }
+            airDropBatch = (Set(pending), urls)
+            sendAirDropBatch()
         }
         return true
+    }
+
+    private func arrived(_ delivery: UUID, _ url: URL?, at zone: DropZone) {
+        // Beklenenden fazla ya da geç gelen dosya kaybolmasın, rafa düşsün.
+        guard zone == .airDrop, airDropBatch.waiting.remove(delivery) != nil else { return shelf.arrived(delivery, url) }
+        shelf.arrived(delivery, nil)
+        if let url { airDropBatch.urls.append(url) }
+        sendAirDropBatch()
+    }
+
+    /// Birlikte bırakılan fotoğraflar tek AirDrop penceresinde gitsin diye hepsi beklenir.
+    private func sendAirDropBatch() {
+        guard airDropBatch.waiting.isEmpty, !airDropBatch.urls.isEmpty else { return }
+        let urls = airDropBatch.urls
+        airDropBatch.urls = []
+        // Dosyanın geldiği uygulama, sürükleme bitene kadar bekler; pencereyi sonra aç.
+        DispatchQueue.main.async { AirDrop.shared.send(urls) }
     }
 
     // MARK: İmleç
@@ -381,11 +405,11 @@ struct DropTarget {
 /// Adaya bırakılan dosyaları karşılar.
 final class DropContainerView: NSView {
     var onTarget: (DropTarget?) -> Bool = { _ in false }
-    var onDrop: ([URL], DropTarget) -> Bool = { _, _ in false }
+    var onDrop: (NSPasteboard, DropTarget) -> Bool = { _, _ in false }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes(DropImporter.acceptedTypes)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -403,8 +427,7 @@ final class DropContainerView: NSView {
     override func draggingExited(_ sender: (any NSDraggingInfo)?) { _ = onTarget(nil) }
     override func draggingEnded(_ sender: any NSDraggingInfo) { _ = onTarget(nil) }
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
-        return onDrop(urls ?? [], target(sender))
+        onDrop(sender.draggingPasteboard, target(sender))
     }
 }
 

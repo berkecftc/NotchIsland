@@ -39,9 +39,10 @@ Kulaklığın bağlandığında modelini, kulaklık ve kutu şarjını gösterir
 ### 📂 Dosya rafı ve AirDrop
 
 - Dosyayı çentiğe yaklaştır, ada açılsın; bırak, rafta beklesin
+- Tarayıcıdaki resimleri ve Fotoğraflar'daki fotoğrafları doğrudan sürükle
 - Raftan istediğin yere tek tek ya da hepsini birden sürükle
 - AirDrop kutusuna bırakarak doğrudan gönder
-- Raf dosyaların yalnızca yerini tutar; asılları kopyalanmaz, taşınmaz, silinmez
+- Raf dosyaların yalnızca yerini tutar; asılları taşınmaz, silinmez. Diskte aslı olmayan resimlerin kopyası saklanır ve raftan kalktıktan en az bir gün sonra temizlenir
 
 <div align="center">
 <img src="docs/shelf.gif" width="720" alt="Dosyalar çentiğe sürüklenip rafa bırakılıyor, ardından AirDrop kutusu vurgulanıyor">
@@ -120,6 +121,7 @@ open /Applications/NotchIsland.app
 | `Players.swift`, `NowPlaying.swift` | Ne çaldığını izler, oynatıcıyı kontrol eder |
 | `AirPods.swift` | AirPods bağlantısını ve şarjını algılar |
 | `Shelf.swift`, `ShelfView.swift` | Dosya rafı, AirDrop ve sürükleme algılama |
+| `DropImporter.swift` | Tarayıcı ve Fotoğraflar'dan gelen içeriği dosyaya çevirir |
 | `IslandController.swift` | Adanın ne zaman görüneceğine karar verir, pencereyi ve imleci yönetir |
 | `IslandModel.swift` | Durumlar, ölçüler, animasyon yayları ve çentik biçimi |
 | `IslandView.swift`, `AirPodsView.swift`, `BarsView.swift` | Görünüm |

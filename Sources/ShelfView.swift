@@ -37,11 +37,12 @@ struct ShelfView: View {
     }
 
     private var files: some View {
-        Tile(isTargeted: model.dropZone == .shelf, isDashed: shelf.items.isEmpty) {
-            if shelf.items.isEmpty {
+        let isEmpty = shelf.items.isEmpty && shelf.pending.isEmpty
+        return Tile(isTargeted: model.dropZone == .shelf, isDashed: isEmpty) {
+            if isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 22))
-                    Text("Dosyaları buraya bırak").font(.system(size: 12, weight: .medium))
+                    Text("Dosya veya resim bırak").font(.system(size: 12, weight: .medium))
                 }
                 .foregroundStyle(.white.opacity(model.dropZone == .shelf ? 0.95 : 0.55))
                 .transition(.blurReplace)
@@ -55,6 +56,14 @@ struct ShelfView: View {
                             ShelfTile(image: item.image, name: item.name, items: [item], shelf: shelf, isActive: isVisible)
                                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
+                        if !shelf.pending.isEmpty {
+                            VStack(spacing: 5) {
+                                ProgressView().controlSize(.small).frame(width: 46, height: 46)
+                                Text("Alınıyor…").font(.system(size: 10)).foregroundStyle(.white.opacity(0.6))
+                            }
+                            .frame(width: 62, height: 84)
+                            .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        }
                     }
                     .padding(.horizontal, 8)
                     .frame(maxHeight: .infinity)
@@ -63,6 +72,7 @@ struct ShelfView: View {
             }
         }
         .animation(Motion.hover, value: shelf.items.map(\.id))
+        .animation(Motion.hover, value: shelf.pending)
     }
 
     private var airDrop: some View {

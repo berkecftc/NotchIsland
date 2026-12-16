@@ -13,18 +13,25 @@ struct ShelfItem: Identifiable, Equatable {
     static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.url == b.url && a.image === b.image }
 }
 
-/// Çentiğe bırakılan dosyalar. Yalnızca yerleri saklanır; asılları kopyalanmaz, taşınmaz, silinmez.
+/// Çentiğe bırakılan dosyalar. Diskteki dosyaların yalnızca yerleri saklanır; asılları kopyalanmaz,
+/// taşınmaz, silinmez. Diskte aslı olmayanlar `ShelfStorage`'da tutulur.
 @MainActor
 final class ShelfStore: ObservableObject {
     static let storageKey = "shelfFiles"
 
     @Published private(set) var items: [ShelfItem] = []
+    /// Kaynak uygulamanın hâlâ hazırladığı dosyalar (ör. iCloud'dan inen fotoğraf).
+    @Published private(set) var pending: Set<UUID> = []
     private let isPersistent: Bool
 
     init(isPersistent: Bool = true) {
         self.isPersistent = isPersistent
-        guard isPersistent, let saved = UserDefaults.standard.array(forKey: Self.storageKey) as? [Data] else { return }
+        guard isPersistent, let saved = UserDefaults.standard.array(forKey: Self.storageKey) as? [Data] else {
+            if isPersistent { ShelfStorage.purge(keeping: []) }
+            return
+        }
         append(saved.compactMap(Self.resolve))
+        ShelfStorage.purge(keeping: urls)
     }
 
     var urls: [URL] { items.map(\.url) }
@@ -34,9 +41,26 @@ final class ShelfStore: ObservableObject {
         var seen = known
         append(urls.filter { seen.insert($0.standardizedFileURL.path).inserted })
         save()
+        if isPersistent { ShelfStorage.purge(keeping: self.urls) }
+    }
+
+    func expect(_ deliveries: [UUID]) {
+        guard !deliveries.isEmpty else { return }
+        pending.formUnion(deliveries)
+        // Kaynak uygulama hiç cevap vermezse gösterge sonsuza dek dönmesin; dosya geç gelirse yine eklenir.
+        Task {
+            try? await Task.sleep(for: .seconds(120))
+            pending.subtract(deliveries)
+        }
+    }
+
+    func arrived(_ delivery: UUID, _ url: URL?) {
+        pending.remove(delivery)
+        if let url { add([url]) }
     }
 
     func remove(_ ids: Set<ShelfItem.ID>) {
+        if isPersistent { ShelfStorage.release(items.filter { ids.contains($0.id) }.map(\.url)) }
         items.removeAll { ids.contains($0.id) }
         save()
     }
@@ -128,7 +152,7 @@ final class AirDrop: NSObject, NSSharingServiceDelegate {
 
 // MARK: - Sürükleme algılama
 
-/// Başka bir uygulamada sürüklenen dosyaları izler; hiçbir izin gerektirmez.
+/// Başka bir uygulamada sürüklenen dosya ve resimleri izler; hiçbir izin gerektirmez.
 @MainActor
 final class FileDragMonitor {
     /// İmleç her oynadığında, yalnızca dosya sürükleniyorken çağrılır.
@@ -167,7 +191,7 @@ final class FileDragMonitor {
         guard type == .leftMouseDragged else { return sync() }
         if !isDraggingFiles {
             guard isNearNotch(), pasteboard.changeCount != baseline,
-                  pasteboard.availableType(from: [.fileURL]) != nil else { return }
+                  DropImporter.canImport(pasteboard) else { return }
             isDraggingFiles = true
         }
         onMove()

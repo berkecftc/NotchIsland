@@ -154,7 +154,7 @@ struct SettingsView: View {
             Toggle("Dışarı sürüklediğim dosya raftan kalksın", isOn: $prefs.shelfRemoveAfterDrag)
             Toggle("Rafta dosya varken küçük simge göster", isOn: $prefs.shelfIcon)
         } footer: {
-            Text("Simge kapalıyken rafa, büyük müzik görünümünden ya da çentiğe yeni bir dosya sürükleyerek ulaşırsın. Raf dosyaların yalnızca yerini tutar, asıllarına dokunmaz.")
+            Text("Simge kapalıyken rafa, büyük müzik görünümünden ya da çentiğe yeni bir dosya sürükleyerek ulaşırsın. Raf dosyaların yalnızca yerini tutar, asıllarına dokunmaz. Tarayıcıdan ya da Fotoğraflar'dan gelen resimlerin bir kopyası saklanır; raftan kalktıktan bir gün sonra silinebilir.")
         }
         .disabled(!prefs.shelfEnabled)
     }
