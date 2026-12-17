@@ -10,6 +10,8 @@ final class IslandModel: ObservableObject {
     @Published var phase: IslandPhase = .hidden
     /// İmleç adanın üstüne geldiği an, genişlemeden hemen önceki küçük "nefes".
     @Published var isHovering = false
+    /// İki parmakla kaydırırken müzik içeriğinin parmakları izlediği yatay kayma.
+    @Published var swipeOffset: CGFloat = 0
     @Published var notch = CGSize(width: 185, height: 32)
 
     /// Son bağlanan AirPods. Kapanış animasyonu boyunca içerik kaybolmasın diye silinmez.

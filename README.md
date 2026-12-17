@@ -26,6 +26,7 @@ Müzik çalarken, AirPods bağlanınca ve dosya sürüklerken ortaya çıkar, i�
 
 - **Spotify** ve **Apple Music** çalmaya başladığı anda albüm kapağı ve hareketli ses çubukları
 - Üzerine gelince şarkı bilgisi, ileri sarılabilen ilerleme çubuğu ve oynatma düğmeleri
+- Ada üzerindeyken iki parmakla sola/sağa kaydırarak sonraki/önceki şarkıya geçme
 - Rengini albüm kapağından alan vurgular
 
 ### 🎧 AirPods
@@ -85,7 +86,7 @@ Adaya **sağ tıklayıp "Ayarlar…"** seçeneğini kullan ya da uygulamayı yen
 | **AirPods** | Küçük veya ayrıntılı görünüm, halka veya yüzde göstergesi, ekranda kalma süresi |
 | **Dosya Rafı** | AirDrop kutusu, dışarı sürüklenen dosyanın raftan kalkması, küçük raf simgesi |
 | **Görünüm** | Genişlik ve yükseklik, kenar çizgisi, gölge, animasyon karakteri ve hızı |
-| **Etkileşim** | Üzerine gelince veya tıklayınca büyüme, bekleme süresi, dokunsal titreşim |
+| **Etkileşim** | Üzerine gelince veya tıklayınca büyüme, bekleme süresi, kaydırarak şarkı değiştirme, dokunsal titreşim |
 | **Genel** | Girişte başlatma, menü çubuğu simgesi, tam ekranda gizleme, sıfırlama |
 
 ## Kurulum

@@ -192,6 +192,11 @@ struct SettingsView: View {
                 .disabled(prefs.expandTrigger == .click)
         }
         Section {
+            Toggle("İki parmakla kaydırarak şarkı değiştir", isOn: $prefs.swipeToSkip)
+        } footer: {
+            Text("İmleç adanın üzerindeyken izleme dörtgeninde iki parmakla sola kaydırırsan sonraki, sağa kaydırırsan önceki şarkıya geçer.")
+        }
+        Section {
             Toggle("Üzerine gelince dokunsal titreşim", isOn: $prefs.haptics)
         }
     }

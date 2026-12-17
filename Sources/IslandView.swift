@@ -48,6 +48,7 @@ struct IslandView: View {
             .blur(radius: model.isShowingMusic ? 0 : 8)
             .offset(x: isExpanded ? 32 : 13,
                     y: isExpanded ? model.notch.height + 8 : (metrics.size.height - side) / 2)
+            .offset(x: model.swipeOffset)
             .animation(.spring(response: 0.4, dampingFraction: 0.7), value: music.isPlaying)
             .onTapGesture { if isExpanded { music.openPlayer() } else { model.onTap() } }
     }
@@ -70,6 +71,7 @@ struct IslandView: View {
         .opacity(model.isShowingMusic ? 1 : 0)
         .offset(x: isExpanded ? -34 : -14,
                 y: isExpanded ? model.notch.height + 28 : (metrics.size.height - BarsView.size.height) / 2)
+        .offset(x: model.swipeOffset)
         .allowsHitTesting(false)
     }
 
@@ -79,6 +81,7 @@ struct IslandView: View {
             .padding(.top, model.notch.height + 8)
             .frame(width: model.expandedWidth(prefs))
             .fixedSize()
+            .offset(x: model.swipeOffset)
             .modifier(Reveal(isVisible: isExpanded))
     }
 

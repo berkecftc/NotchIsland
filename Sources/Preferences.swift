@@ -24,6 +24,7 @@ final class Preferences: ObservableObject {
     @Stored("expandTrigger") var expandTrigger = ExpandTrigger.hover
     @Stored("hoverDelay") var hoverDelay = 0.14
     @Stored("haptics") var haptics = true
+    @Stored("swipeToSkip") var swipeToSkip = true
 
     // Müzik
     @Stored("musicEnabled") var musicEnabled = true

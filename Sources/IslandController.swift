@@ -313,7 +313,62 @@ final class IslandController {
         monitors = [
             NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: moved),
             NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { moved($0); return $0 },
+            // Kaydırma, imlecin altındaki pencereye gelir; ada yalnızca imleç üzerindeyken olayları alır.
+            NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                nonisolated(unsafe) let scroll = event
+                let used = MainActor.assumeIsolated { self?.scrolled(scroll) == true }
+                return used ? nil : event
+            },
         ].compactMap { $0 }
+    }
+
+    // MARK: Kaydırarak şarkı değiştirme
+
+    /// Bir hareket boyunca parmakların toplam yolu. Tek harekette yalnızca bir kez şarkı değişir.
+    private var swipe: (x: CGFloat, y: CGFloat, fired: Bool)?
+    private static let swipeThreshold: CGFloat = 46
+
+    /// Olayı ada kullandıysa `true` döner.
+    func scrolled(_ event: NSEvent) -> Bool {
+        // Momentum, parmaklar kalktıktan sonraki kaymadır; yeni bir hareket sayılmaz.
+        if event.momentumPhase != [] { return prefs.swipeToSkip && (swipe != nil || isMouseInside && model.isShowingMusic) }
+        guard prefs.swipeToSkip, model.isShowingMusic, event.hasPreciseScrollingDeltas else {
+            endSwipe()
+            return false
+        }
+        if event.phase == .began || event.phase == .mayBegin {
+            swipe = isMouseInside ? (0, 0, false) : nil
+        }
+        guard var current = swipe else { return false }
+        if event.phase == .ended || event.phase == .cancelled {
+            endSwipe()
+            return true
+        }
+        // Doğal kaydırma açıkken değerler parmakla aynı yöndedir; kapalıyken terstir.
+        let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+        current.x += event.scrollingDeltaX * sign
+        current.y += event.scrollingDeltaY * sign
+        swipe = current
+        // Dikey kaydırma bir şey değiştirmez.
+        guard abs(current.x) > abs(current.y) * 1.2 else { return true }
+
+        // Parmakları izler ama kenara yapışık kalmaz: yol uzadıkça direnç artar.
+        let pull = min(abs(current.x), 160)
+        withAnimation(.interactiveSpring(response: 0.18, dampingFraction: 0.86)) {
+            model.swipeOffset = (current.x < 0 ? -1 : 1) * 14 * (1 - exp(-pull / 60))
+        }
+        if !current.fired, abs(current.x) > Self.swipeThreshold {
+            swipe?.fired = true
+            if prefs.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now) }
+            if current.x < 0 { music.next() } else { music.previous() }
+        }
+        return true
+    }
+
+    private func endSwipe() {
+        swipe = nil
+        guard model.swipeOffset != 0 else { return }
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.62)) { model.swipeOffset = 0 }
     }
 
     private func mouseMoved() {
@@ -373,6 +428,7 @@ final class IslandController {
     }
 
     private func stopHover() {
+        endSwipe()
         exitTimer?.invalidate()
         exitTimer = nil
         expandTask?.cancel()
