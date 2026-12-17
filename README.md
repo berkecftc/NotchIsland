@@ -103,6 +103,12 @@ open /Applications/NotchIsland.app
 
 İlk açılışta macOS, Spotify veya Apple Music'i kontrol etmek için izin ister. Oynatma düğmeleri ve ileri sarma bu izne bağlıdır.
 
+`build.sh`, anahtar zincirinde bir kod imzalama sertifikası varsa uygulamayı onunla imzalar; böylece verilen izinler güncellemelerden sonra da korunur. Sertifikanın adını `SIGN_IDENTITY` ile verebilirsin. Sertifika yoksa uygulama geçici imzayla yine çalışır.
+
+```bash
+SIGN_IDENTITY="Sertifikamın Adı" ./build.sh
+```
+
 ## Nasıl çalışır?
 
 | Konu | Yaklaşım |
